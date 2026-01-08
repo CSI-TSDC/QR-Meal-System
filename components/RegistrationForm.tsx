@@ -167,3 +167,4 @@ export const RegistrationForm = ({ qrCode, onRegister, onBack }: RegistrationFor
 
 
 
+
