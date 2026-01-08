@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import { format } from 'date-fns';
 import Link from 'next/link';
 
@@ -95,9 +96,9 @@ export default function Dashboard() {
         <div className="max-w-7xl mx-auto px-4 py-4">
           <div className="flex items-center justify-between">
             <h1 className="text-xl font-bold">🎯 QR Meal System Dashboard</h1>
-            <div className="flex gap-4">
+            <div className="flex items-center gap-4">
               <Link href="/" className="text-sm hover:underline">
-                Scanner
+                Home
               </Link>
               <Link href="/generate-qr" className="text-sm hover:underline">
                 Generate QR
@@ -105,6 +106,7 @@ export default function Dashboard() {
               <Link href="/dashboard" className="text-sm font-semibold underline">
                 Dashboard
               </Link>
+              <ThemeToggle variant="header" />
             </div>
           </div>
         </div>

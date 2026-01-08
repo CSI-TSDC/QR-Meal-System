@@ -5,18 +5,28 @@ import Participant from '@/models/Participant';
 export async function POST(request: NextRequest) {
   try {
     await connectDB();
+  } catch (error: any) {
+    console.error('Database connection error:', error);
+    return NextResponse.json(
+      { success: false, error: 'Database connection failed. Please try again later.' },
+      { status: 503 }
+    );
+  }
+
+  try {
+    const body = await request.json().catch(() => ({}));
+    const { participant_id } = body;
     
-    const { participant_id } = await request.json();
-    
-    if (!participant_id) {
+    if (!participant_id || typeof participant_id !== 'string' || participant_id.trim().length === 0) {
       return NextResponse.json(
         { success: false, error: 'No participant ID provided' },
         { status: 400 }
       );
     }
 
+    const trimmedId = participant_id.trim();
     const participant = await Participant.findOne({ 
-      participantId: participant_id.trim() 
+      participantId: trimmedId 
     });
 
     if (!participant) {
@@ -36,13 +46,21 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       participant_id: participant.participantId,
-      name: participant.name,
-      team_name: participant.teamName,
+      name: participant.name || 'Unknown',
+      team_name: participant.teamName || 'Unknown',
     });
   } catch (error: any) {
     console.error('Error checking participant:', error);
+    
+    if (error.name === 'ValidationError') {
+      return NextResponse.json(
+        { success: false, error: 'Invalid data format' },
+        { status: 400 }
+      );
+    }
+    
     return NextResponse.json(
-      { success: false, error: 'Server error' },
+      { success: false, error: 'An unexpected error occurred. Please try again.' },
       { status: 500 }
     );
   }

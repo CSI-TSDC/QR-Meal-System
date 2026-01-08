@@ -6,7 +6,15 @@ import Participant from '@/models/Participant';
 export async function GET() {
   try {
     await connectDB();
+  } catch (error: any) {
+    console.error('Database connection error:', error);
+    return NextResponse.json(
+      { success: false, error: 'Database connection failed. Please try again later.' },
+      { status: 503 }
+    );
+  }
 
+  try {
     const logs = await MealRecord.aggregate([
       {
         $lookup: {
@@ -17,14 +25,17 @@ export async function GET() {
         },
       },
       {
-        $unwind: '$participant',
+        $unwind: {
+          path: '$participant',
+          preserveNullAndEmptyArrays: true,
+        },
       },
       {
         $project: {
           _id: 1,
           participant_id: '$participantId',
-          name: '$participant.name',
-          team_name: '$participant.teamName',
+          name: { $ifNull: ['$participant.name', 'Unknown'] },
+          team_name: { $ifNull: ['$participant.teamName', 'Unknown'] },
           meal_type: '$mealType',
           scanned_by: '$scannedBy',
           scan_time: '$scanTime',
@@ -41,19 +52,19 @@ export async function GET() {
     return NextResponse.json({
       success: true,
       logs: logs.map((log) => ({
-        id: log._id.toString(),
-        participant_id: log.participant_id,
-        name: log.name,
-        team_name: log.team_name,
-        meal_type: log.meal_type,
-        scanned_by: log.scanned_by,
-        scan_time: log.scan_time,
+        id: log._id?.toString() || '',
+        participant_id: log.participant_id || '',
+        name: log.name || 'Unknown',
+        team_name: log.team_name || 'Unknown',
+        meal_type: log.meal_type || '',
+        scanned_by: log.scanned_by || '',
+        scan_time: log.scan_time || new Date().toISOString(),
       })),
     });
   } catch (error: any) {
     console.error('Error fetching logs:', error);
     return NextResponse.json(
-      { success: false, error: 'Server error' },
+      { success: false, error: 'An unexpected error occurred. Please try again.' },
       { status: 500 }
     );
   }

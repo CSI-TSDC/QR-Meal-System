@@ -8,12 +8,35 @@ const VALID_MEALS: MealType[] = ['breakfast', 'lunch', 'snacks', 'dinner'];
 export async function POST(request: NextRequest) {
   try {
     await connectDB();
+  } catch (error: any) {
+    console.error('Database connection error:', error);
+    return NextResponse.json(
+      { success: false, error: 'Database connection failed. Please try again later.' },
+      { status: 503 }
+    );
+  }
+
+  try {
+    const body = await request.json().catch(() => ({}));
+    const { participant_id, meal_type, manager_id } = body;
     
-    const { participant_id, meal_type, manager_id } = await request.json();
-    
-    if (!participant_id || !meal_type || !manager_id) {
+    if (!participant_id || typeof participant_id !== 'string' || participant_id.trim().length === 0) {
       return NextResponse.json(
-        { success: false, error: 'Participant ID, meal type, and manager ID are required' },
+        { success: false, error: 'Participant ID is required' },
+        { status: 400 }
+      );
+    }
+
+    if (!meal_type || typeof meal_type !== 'string' || meal_type.trim().length === 0) {
+      return NextResponse.json(
+        { success: false, error: 'Meal type is required' },
+        { status: 400 }
+      );
+    }
+
+    if (!manager_id || typeof manager_id !== 'string' || manager_id.trim().length === 0) {
+      return NextResponse.json(
+        { success: false, error: 'Manager ID is required' },
         { status: 400 }
       );
     }
@@ -30,8 +53,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const trimmedId = participant_id.trim();
     const participant = await Participant.findOne({ 
-      participantId: participant_id.trim() 
+      participantId: trimmedId 
     });
 
     if (!participant) {
@@ -43,47 +67,67 @@ export async function POST(request: NextRequest) {
 
     if (!participant.qrActive) {
       return NextResponse.json(
-        { success: false, error: 'Participant not registered' },
+        { success: false, error: 'Participant not registered. Please register first.' },
         { status: 403 }
       );
     }
 
-    // Try to create meal record - unique constraint will prevent duplicates
-    try {
-      const mealRecord = new MealRecord({
-        participantId: participant.participantId,
-        mealType: mealType,
-        scannedBy: manager_id.trim(),
-        scanTime: new Date(),
-      });
+    // Check if meal already served
+    const existingMeal = await MealRecord.findOne({
+      participantId: participant.participantId,
+      mealType: mealType,
+    });
 
-      await mealRecord.save();
-
-      return NextResponse.json({
-        success: true,
-        message: `${mealType.toUpperCase()} served successfully`,
-        participant_id: participant.participantId,
-        name: participant.name,
-        team_name: participant.teamName,
-        meal_type: mealType,
-      });
-    } catch (error: any) {
-      // Check if it's a duplicate key error
-      if (error.code === 11000) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: `${mealType.toUpperCase()} already served to this participant`,
-          },
-          { status: 409 }
-        );
-      }
-      throw error;
+    if (existingMeal) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `${mealType.charAt(0).toUpperCase() + mealType.slice(1)} already served to this participant`,
+        },
+        { status: 409 }
+      );
     }
+
+    // Create meal record
+    const mealRecord = new MealRecord({
+      participantId: participant.participantId,
+      mealType: mealType,
+      scannedBy: manager_id.trim(),
+      scanTime: new Date(),
+    });
+
+    await mealRecord.save();
+
+    return NextResponse.json({
+      success: true,
+      message: `${mealType.charAt(0).toUpperCase() + mealType.slice(1)} served successfully`,
+      participant_id: participant.participantId,
+      name: participant.name || 'Unknown',
+      team_name: participant.teamName || 'Unknown',
+      meal_type: mealType,
+    });
   } catch (error: any) {
     console.error('Error scanning meal:', error);
+    
+    if (error.code === 11000) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Meal already served to this participant',
+        },
+        { status: 409 }
+      );
+    }
+
+    if (error.name === 'ValidationError') {
+      return NextResponse.json(
+        { success: false, error: 'Invalid data format' },
+        { status: 400 }
+      );
+    }
+    
     return NextResponse.json(
-      { success: false, error: 'Database error' },
+      { success: false, error: 'An unexpected error occurred. Please try again.' },
       { status: 500 }
     );
   }

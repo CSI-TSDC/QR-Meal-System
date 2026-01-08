@@ -14,15 +14,66 @@ export const QRScanner = ({ onScan, isActive }: QRScannerProps) => {
   const [isInitializing, setIsInitializing] = useState(true);
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const isStoppingRef = useRef<boolean>(false);
+  const decodingRef = useRef<boolean>(false);
 
   useEffect(() => {
-    if (!isActive) return;
+    if (!isActive) {
+      // Clean up if scanner exists and is not active
+      if (scannerRef.current && !isStoppingRef.current) {
+        isStoppingRef.current = true;
+        const scanner = scannerRef.current;
+        scannerRef.current = null;
+        
+        scanner
+          .stop()
+          .then(() => {
+            try {
+              scanner.clear();
+            } catch (e) {
+              // Ignore clear errors
+            }
+            isStoppingRef.current = false;
+          })
+          .catch(() => {
+            // Ignore errors when stopping inactive scanner
+            try {
+              scanner.clear();
+            } catch (e) {
+              // Ignore clear errors
+            }
+            isStoppingRef.current = false;
+          });
+      }
+      return;
+    }
 
     const initScanner = async () => {
       setIsInitializing(true);
       setError(null);
+      isStoppingRef.current = false;
 
       try {
+        // Clean up any existing scanner first
+        if (scannerRef.current && !isStoppingRef.current) {
+          isStoppingRef.current = true;
+          const oldScanner = scannerRef.current;
+          scannerRef.current = null;
+          
+          try {
+            await oldScanner.stop();
+            oldScanner.clear();
+          } catch (e) {
+            // Ignore cleanup errors
+            try {
+              oldScanner.clear();
+            } catch (clearErr) {
+              // Ignore clear errors too
+            }
+          }
+          isStoppingRef.current = false;
+        }
+
         const scanner = new Html5Qrcode('qr-reader');
         scannerRef.current = scanner;
 
@@ -33,9 +84,29 @@ export const QRScanner = ({ onScan, isActive }: QRScannerProps) => {
             qrbox: { width: 250, height: 250 },
           },
           (decodedText) => {
-            onScan(decodedText);
+            if (!decodedText || decodedText.trim().length === 0) return;
+            if (decodingRef.current) return;
+            decodingRef.current = true;
+
+            try {
+              onScan(decodedText.trim());
+            } catch (scanErr) {
+              console.error('QR onScan handler error:', scanErr);
+              setError('Unable to process QR. Please try again.');
+            }
+
+            // Short cooldown to prevent rapid duplicate scans while keeping camera live
+            setTimeout(() => {
+              decodingRef.current = false;
+            }, 800);
           },
-          () => {}
+          (errorMessage) => {
+            // Silent error handling for QR scanning
+            // Only log if it's a significant error
+            if (errorMessage && !errorMessage.includes('NotFoundException')) {
+              console.debug('QR scan error:', errorMessage);
+            }
+          }
         );
 
         setIsInitializing(false);
@@ -43,19 +114,42 @@ export const QRScanner = ({ onScan, isActive }: QRScannerProps) => {
         console.error('Scanner error:', err);
         setError(err?.message || 'Failed to access camera');
         setIsInitializing(false);
+        scannerRef.current = null;
       }
     };
 
     initScanner();
 
     return () => {
-      if (scannerRef.current) {
-        scannerRef.current
-          .stop()
-          .then(() => {
-            scannerRef.current?.clear();
-          })
-          .catch(console.error);
+      if (scannerRef.current && !isStoppingRef.current) {
+        isStoppingRef.current = true;
+        const scanner = scannerRef.current;
+        scannerRef.current = null; // Clear ref first to prevent multiple stops
+        
+        // Safely stop and clear scanner
+        const cleanup = async () => {
+          try {
+            // Try to stop the scanner
+            await scanner.stop();
+          } catch (err: any) {
+            // Ignore "not running" errors - scanner might already be stopped
+            const errMsg = err?.message?.toLowerCase() || '';
+            if (errMsg && !errMsg.includes('not running') && !errMsg.includes('not started') && !errMsg.includes('not paused')) {
+              // Only log unexpected errors
+              console.debug('Scanner stop error:', err.message);
+            }
+          } finally {
+            // Always try to clear, even if stop failed
+            try {
+              scanner.clear();
+            } catch (clearErr) {
+              // Ignore clear errors - they're expected
+            }
+            isStoppingRef.current = false;
+          }
+        };
+        
+        cleanup();
       }
     };
   }, [isActive, onScan]);
